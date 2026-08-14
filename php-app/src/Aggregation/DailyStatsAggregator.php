@@ -17,8 +17,10 @@ final class DailyStatsAggregator
 
     public function aggregate(string $date): int
     {
-        $start = new DateTimeImmutable($date . ' 00:00:00', new DateTimeZone('UTC'));
+        $timezone = getenv('APP_TIMEZONE') ?: 'UTC';
+        $start = new DateTimeImmutable($date . ' 00:00:00', new DateTimeZone($timezone));
         $end = $start->add(new DateInterval('P1D'));
+        
 
         $select = $this->pdo->prepare(
             "SELECT
@@ -31,12 +33,13 @@ final class DailyStatsAggregator
              GROUP BY placement_id
              ORDER BY placement_id"
         );
+        
 
         $select->execute([
             'start_at' => $start->format(DATE_ATOM),
             'end_at' => $end->format(DATE_ATOM),
         ]);
-    
+
         $rows = $select->fetchAll();
         $this->pdo->beginTransaction();
         try {
