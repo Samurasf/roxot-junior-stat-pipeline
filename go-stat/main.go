@@ -64,15 +64,45 @@ func handleStat(db *sql.DB) http.HandlerFunc {
 
 		query := r.URL.Query()
 		placementID := query.Get("placement")
+		if placementID == "" {
+			writeJSON(w, http.StatusBadRequest, statResponse{Status: "error", Error: "placement_is_null"})
+			return
+		}
+		var placementExists bool
+		err := db.QueryRowContext(
+			r.Context(),
+			`SELECT EXISTS
+			(SELECT 1 FROM placements 
+			WHERE id = $1) `,
+			placementID,
+		).Scan(&placementExists)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, statResponse{Status: "error", Error: "placement_check_failed"})
+			return
+		}
+		if !placementExists {
+			writeJSON(w, http.StatusBadRequest, statResponse{Status: "error", Error: "unknown_placement"})
+			return
+		}
+
 		actionType := query.Get("actionType")
+		if actionType != "impression" && actionType != "click" {
+			writeJSON(w, http.StatusBadRequest, statResponse{Status: "error", Error: "action_type_is_unknown"})
+			return
+		}
+
 		requestID := query.Get("requestId")
 		occurredAt := parseOccurredAt(query.Get("occurredAt"))
 
-		price, _ := strconv.ParseFloat(query.Get("price"), 64)
-		priceCents := int(price)
+		price, err := strconv.ParseFloat(query.Get("price"), 64)
+		if err != nil || price < 0 {
+			writeJSON(w, http.StatusBadRequest, statResponse{Status: "error", Error: "invalid_price"})
+			return
+		}
+		priceCents := int(price * 100)
 
 		var eventID int64
-		err := db.QueryRowContext(
+		err = db.QueryRowContext(
 			r.Context(),
 			`INSERT INTO raw_events (placement_id, action_type, price_cents, occurred_at, request_id)
 			 VALUES ($1, $2, $3, $4, $5)
