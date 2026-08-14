@@ -36,24 +36,36 @@ final class DailyStatsAggregator
             'start_at' => $start->format(DATE_ATOM),
             'end_at' => $end->format(DATE_ATOM),
         ]);
-
+    
         $rows = $select->fetchAll();
-        $insert = $this->pdo->prepare(
-            'INSERT INTO daily_stats (stat_date, placement_id, impressions, clicks, revenue_cents, updated_at)
-             VALUES (:stat_date, :placement_id, :impressions, :clicks, :revenue_cents, now())'
-        );
+        $this->pdo->beginTransaction();
+        try {
+            $delete = $this->pdo->prepare(
+                'DELETE FROM daily_stats WHERE stat_date = :stat_date'
+            );
+            $delete->execute(['stat_date' => $date]);
 
-        foreach ($rows as $row) {
-            $insert->execute([
-                'stat_date' => $date,
-                'placement_id' => $row['placement_id'],
-                'impressions' => (int) $row['impressions'],
-                'clicks' => (int) $row['clicks'],
-                'revenue_cents' => (int) $row['revenue_cents'],
-            ]);
+            $insert = $this->pdo->prepare(
+                'INSERT INTO daily_stats (stat_date, placement_id, impressions, clicks, revenue_cents, updated_at)
+                VALUES (:stat_date, :placement_id, :impressions, :clicks, :revenue_cents, now())'
+            );
+
+            foreach ($rows as $row) {
+                $insert->execute([
+                    'stat_date' => $date,
+                    'placement_id' => $row['placement_id'],
+                    'impressions' => (int) $row['impressions'],
+                    'clicks' => (int) $row['clicks'],
+                    'revenue_cents' => (int) $row['revenue_cents'],
+                ]);
+            }
+            
+            $this->pdo->commit();
+            return count($rows);
+        } catch (Throwable $e) {
+            $this->pdo->Rollback();
+            throw $e;
         }
-
-        return count($rows);
     }
 }
 
